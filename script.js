@@ -2,7 +2,7 @@ let allRecipes = [];
 let currentRecipe = null;
 let currentScale = 1;
 
-const RECIPES_STORAGE_KEY = 'cached_recipes_data_v3';
+const RECIPES_STORAGE_KEY = 'cached_recipes_data_v2';
 
 const CATEGORIES = [
     { title: "סלטים", tag: "סלט", image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=800&q=80", gradient: "linear-gradient(135deg, #059669 0%, #065f46 100%)" },
@@ -19,18 +19,12 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js')
         .then(reg => {
             console.log('ServiceWorker registered with scope:', reg.scope);
+            // Check for updates
             reg.update().catch(() => {});
         })
         .catch(err => {
             console.warn('ServiceWorker registration error:', err);
         });
-
-    navigator.serviceWorker.addEventListener('message', (event) => {
-        if (event.data && event.data.type === 'SW_ACTIVATED') {
-            console.log('SW updated, fetching fresh recipes...');
-            fetchRecipes(true);
-        }
-    });
 }
 
 function setOfflineMode(isOffline) {
@@ -59,16 +53,8 @@ function loadCachedRecipesSync() {
                 return true;
             }
         }
-        const inlineEl = document.getElementById('initialRecipesData');
-        if (inlineEl && inlineEl.textContent.trim()) {
-            const parsed = JSON.parse(inlineEl.textContent);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-                allRecipes = parsed;
-                return true;
-            }
-        }
     } catch (e) {
-        console.warn('Error reading cached recipes:', e);
+        console.warn('Error reading cached recipes from localStorage:', e);
     }
     return false;
 }
@@ -85,29 +71,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 3. Fetch fresh data in background (with multi-tier offline fallback)
     fetchRecipes();
-
-    // 4. Refresh button handler
-    const refreshBtn = document.getElementById('refreshRecipesBtn');
-    if (refreshBtn) {
-        refreshBtn.addEventListener('click', async () => {
-            const icon = refreshBtn.querySelector('.refresh-icon');
-            if (icon) {
-                icon.style.transition = 'transform 0.6s ease';
-                icon.style.transform = 'rotate(360deg)';
-            }
-            try {
-                localStorage.removeItem(RECIPES_STORAGE_KEY);
-                await fetchRecipes(true);
-            } finally {
-                setTimeout(() => {
-                    if (icon) {
-                        icon.style.transition = 'none';
-                        icon.style.transform = 'none';
-                    }
-                }, 600);
-            }
-        });
-    }
 
     // Search input handler
     document.getElementById('searchInput').addEventListener('input', (e) => {
@@ -366,13 +329,6 @@ async function fetchRecipes(isManual = false) {
     refreshCurrentView();
 }
 
-function resolveRecipeImageUrl(img) {
-    if (!img) return '';
-    if (img.startsWith('http://') || img.startsWith('https://')) return img;
-    const clean = img.replace(/^\.?\/?(images\/)+/, '');
-    return 'images/' + clean;
-}
-
 async function precacheAllRecipeImages(recipes) {
     if (!('caches' in window)) return;
     try {
@@ -383,8 +339,8 @@ async function precacheAllRecipeImages(recipes) {
         });
         recipes.forEach(r => {
             if (r.image) {
-                const imgUrl = resolveRecipeImageUrl(r.image);
-                if (imgUrl) imageUrls.add(imgUrl);
+                const imgUrl = r.image.startsWith('http') ? r.image : `images/${r.image}`;
+                imageUrls.add(imgUrl);
             }
         });
 
@@ -433,25 +389,11 @@ function renderCategories() {
     });
 }
 
-function refreshCurrentView() {
-    const recipeGrid = document.getElementById('recipeGrid');
-    if (recipeGrid && recipeGrid.style.display === 'grid' && allRecipes.length > 0) {
-        const titleEl = document.getElementById('currentCategoryTitle');
-        const currentText = titleEl ? titleEl.textContent : "";
-        const currentCat = CATEGORIES.find(c => currentText.startsWith(c.title));
-        let filtered = allRecipes;
-        if (currentCat && currentCat.tag !== 'all') {
-            filtered = allRecipes.filter(r => r.tags && r.tags.includes(currentCat.tag));
-        }
-        renderGrid(filtered, currentCat ? currentCat.title : "כל המתכונים");
-    }
-}
-
 function renderGrid(recipes, title = "כל המתכונים") {
     document.getElementById('categoryGrid').style.display = 'none';
     document.getElementById('recipeViewHeader').style.display = 'flex';
     document.getElementById('recipeGrid').style.display = 'grid';
-    document.getElementById('currentCategoryTitle').textContent = `${title} (${recipes ? recipes.length : 0})`;
+    document.getElementById('currentCategoryTitle').textContent = title;
 
     const grid = document.getElementById('recipeGrid');
     grid.innerHTML = '';
@@ -482,9 +424,8 @@ function renderGrid(recipes, title = "כל המתכונים") {
         const card = document.createElement('div');
         card.className = 'recipe-card';
         
-        const imgUrl = resolveRecipeImageUrl(recipe.image);
-        const imgHtml = imgUrl ? 
-            `<img src="${imgUrl}" style="width:100%; height:150px; object-fit:cover; border-radius:0.5rem; margin-bottom:1rem;" onerror="this.style.display='none'">` 
+        const imgHtml = recipe.image ? 
+            `<img src="${recipe.image.startsWith('http') ? recipe.image : 'images/' + recipe.image}" style="width:100%; height:150px; object-fit:cover; border-radius:0.5rem; margin-bottom:1rem;" onerror="this.style.display='none'">` 
             : '';
             
         const tagsHtml = recipe.tags ? recipe.tags.map(t => `<span class="tag">${t}</span>`).join('') : '';
@@ -509,9 +450,8 @@ function openRecipe(recipe) {
     document.getElementById('modalTitle').textContent = recipe.title;
     
     const imgEl = document.getElementById('modalImage');
-    const modalImgUrl = resolveRecipeImageUrl(recipe.image);
-    if (modalImgUrl) {
-        imgEl.src = modalImgUrl;
+    if (recipe.image) {
+        imgEl.src = recipe.image.startsWith('http') ? recipe.image : 'images/' + recipe.image;
         imgEl.style.display = 'block';
         imgEl.onerror = () => { imgEl.style.display = 'none'; };
     } else {
@@ -577,28 +517,21 @@ function renderIngredients() {
     const list = document.getElementById('modalIngredients');
     list.innerHTML = '';
     
-    if (!currentRecipe || !currentRecipe.ingredients) return;
+    if (!currentRecipe.ingredients) return;
     
-    const ratio = currentScale || 1;
+    const ratio = currentScale;
     
     currentRecipe.ingredients.forEach(ing => {
         const li = document.createElement('li');
-        let text = '';
+        let text = ing.item;
         
-        if (typeof ing === 'string') {
-            text = `<span></span> <span>${ing}</span>`;
-        } else if (ing && typeof ing === 'object') {
-            const itemName = ing.item || '';
-            const qty = (ing.quantity != null && ing.quantity !== '' && !isNaN(ing.quantity)) ? parseFloat(ing.quantity) : null;
-            if (qty !== null) {
-                const scaledQty = (qty * ratio);
-                const formattedQty = Number.isInteger(scaledQty) ? scaledQty : parseFloat(scaledQty.toFixed(2));
-                const unitText = ing.unit ? ` ${ing.unit}` : '';
-                text = `<span>${formattedQty}${unitText}</span> <span>${itemName}</span>`;
-            } else {
-                const unitText = ing.unit ? `<span>${ing.unit}</span> ` : '<span></span> ';
-                text = `${unitText}<span>${itemName}</span>`;
-            }
+        if (ing.quantity) {
+            const scaledQty = (ing.quantity * ratio);
+            const formattedQty = Number.isInteger(scaledQty) ? scaledQty : parseFloat(scaledQty.toFixed(2));
+            const unitText = ing.unit ? ` ${ing.unit}` : '';
+            text = `<span>${formattedQty}${unitText}</span> <span>${text}</span>`;
+        } else {
+            text = `<span></span> <span>${text}</span>`;
         }
         
         li.innerHTML = text;
