@@ -9,10 +9,26 @@ const CATEGORIES = [
     { title: "עוגות וקינוחים", tag: "עוגה", image: "https://images.unsplash.com/photo-1551024601-bec78aea704b?w=800&q=80", gradient: "linear-gradient(135deg, #d97706 0%, #b45309 100%)" },
     { title: "דגים", tag: "דגים", image: "images/ai_fish_dish.jpg", gradient: "linear-gradient(135deg, #0284c7 0%, #0369a1 100%)" },
     { title: "לחמים ומאפים", tag: "לחם", image: "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=800&q=80", gradient: "linear-gradient(135deg, #b45309 0%, #78350f 100%)" },
+    { title: "מרקים", tag: "מרק", image: "images/img_d8a387f8.jpg", gradient: "linear-gradient(135deg, #ea580c 0%, #9a3412 100%)" },
     { title: "תבשילים ועיקריות", tag: "תבשיל", image: "https://images.unsplash.com/photo-1547592180-85f173990554?w=800&q=80", gradient: "linear-gradient(135deg, #dc2626 0%, #991b1b 100%)" },
     { title: "חטיפים ותוספות", tag: "חטיף", image: "https://images.unsplash.com/photo-1541592106381-b31e9677c0e5?w=800&q=80", gradient: "linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)" },
     { title: "כל המתכונים", tag: "all", image: "https://images.unsplash.com/photo-1556910103-1c02745aae4d?w=800&q=80", gradient: "linear-gradient(135deg, #2563eb 0%, #1e40af 100%)" }
 ];
+
+function isSoupRecipe(r) {
+    return Array.isArray(r.tags) && (r.tags.includes('מרק') || r.tags.includes('מרקים'));
+}
+
+function filterByCategory(recipes, cat) {
+    if (!cat || cat.tag === 'all') return recipes;
+    if (cat.tag === 'מרק') {
+        return recipes.filter(r => isSoupRecipe(r));
+    }
+    if (cat.tag === 'תבשיל') {
+        return recipes.filter(r => Array.isArray(r.tags) && r.tags.includes('תבשיל') && !isSoupRecipe(r));
+    }
+    return recipes.filter(r => Array.isArray(r.tags) && r.tags.includes(cat.tag));
+}
 
 // Register Service Worker immediately for offline PWA functionality
 if ('serviceWorker' in navigator) {
@@ -285,10 +301,7 @@ function refreshCurrentView() {
         const titleEl = document.getElementById('currentCategoryTitle');
         const currentText = titleEl ? titleEl.textContent : "";
         const currentCat = CATEGORIES.find(c => currentText.startsWith(c.title));
-        let filtered = allRecipes;
-        if (currentCat && currentCat.tag !== 'all') {
-            filtered = allRecipes.filter(r => r.tags && r.tags.includes(currentCat.tag));
-        }
+        const filtered = filterByCategory(allRecipes, currentCat);
         renderGrid(filtered, currentCat ? currentCat.title : "כל המתכונים");
     }
 }
@@ -379,10 +392,7 @@ function renderCategories() {
             </div>
         `;
         card.addEventListener('click', () => {
-            let filtered = allRecipes;
-            if (cat.tag !== 'all') {
-                filtered = allRecipes.filter(r => r.tags && r.tags.includes(cat.tag));
-            }
+            const filtered = filterByCategory(allRecipes, cat);
             renderGrid(filtered, cat.title);
         });
         grid.appendChild(card);
