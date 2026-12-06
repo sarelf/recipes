@@ -30,6 +30,18 @@ function filterByCategory(recipes, cat) {
     return recipes.filter(r => Array.isArray(r.tags) && r.tags.includes(cat.tag));
 }
 
+let _toastTimer = null;
+function showToast(message, duration = 2600) {
+    const el = document.getElementById('toastMessage');
+    if (!el) return;
+    el.textContent = message;
+    el.style.display = 'block';
+    if (_toastTimer) clearTimeout(_toastTimer);
+    _toastTimer = setTimeout(() => {
+        el.style.display = 'none';
+    }, duration);
+}
+
 // Register Service Worker immediately for offline PWA functionality
 if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js')
@@ -41,6 +53,13 @@ if ('serviceWorker' in navigator) {
         .catch(err => {
             console.warn('ServiceWorker registration error:', err);
         });
+
+    navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'SW_ACTIVATED' && !window.__swReloading) {
+            window.__swReloading = true;
+            window.location.reload();
+        }
+    });
 }
 
 function setOfflineMode(isOffline) {
@@ -103,6 +122,38 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     document.getElementById('backToCategoriesBtn').addEventListener('click', showCategories);
+
+    // Refresh button handler
+    const refreshBtn = document.getElementById('refreshRecipesBtn');
+    if (refreshBtn) {
+        refreshBtn.addEventListener('click', async () => {
+            if (refreshBtn.disabled) return;
+            const icon = refreshBtn.querySelector('.refresh-icon');
+            refreshBtn.disabled = true;
+            if (icon) icon.classList.add('spinning');
+            showToast('מרענן מתכונים...', 4000);
+            try {
+                if ('serviceWorker' in navigator) {
+                    const reg = await navigator.serviceWorker.getRegistration();
+                    if (reg) await reg.update().catch(() => {});
+                }
+                await fetchRecipes(true);
+                const catGrid = document.getElementById('categoryGrid');
+                if (catGrid && catGrid.style.display !== 'none') {
+                    renderCategories();
+                } else if (typeof refreshCurrentView === 'function') {
+                    refreshCurrentView();
+                }
+                showToast(`עודכנו ${allRecipes.length} מתכונים ✓`, 2600);
+            } catch (err) {
+                console.warn('Manual refresh failed:', err);
+                showToast('אין חיבור לרשת — מוצגים מתכונים שמורים', 3200);
+            } finally {
+                if (icon) icon.classList.remove('spinning');
+                refreshBtn.disabled = false;
+            }
+        });
+    }
 
     // Modals
     document.getElementById('closeModal').addEventListener('click', () => {
@@ -296,6 +347,11 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function refreshCurrentView() {
+    const catGrid = document.getElementById('categoryGrid');
+    if (catGrid && catGrid.style.display !== 'none') {
+        renderCategories();
+        return;
+    }
     const recipeGrid = document.getElementById('recipeGrid');
     if (recipeGrid && recipeGrid.style.display === 'grid' && allRecipes.length > 0) {
         const titleEl = document.getElementById('currentCategoryTitle');

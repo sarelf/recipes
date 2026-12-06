@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v1796557872';
+const CACHE_VERSION = 'v1796558177';
 const STATIC_CACHE = `recipes-static-${CACHE_VERSION}`;
 const DATA_CACHE = `recipes-data-${CACHE_VERSION}`;
 const IMAGES_CACHE = `recipes-images-${CACHE_VERSION}`;
@@ -26,6 +26,7 @@ const STATIC_ASSETS = [
     BASE + 'images/cat_salads.jpg',
     BASE + 'images/cat_cakes.jpg',
     BASE + 'images/ai_fish_dish.jpg',
+    BASE + 'images/img_d8a387f8.jpg',
     BASE + 'images/cat_breads.jpg',
     BASE + 'images/cat_mains.jpg',
     BASE + 'images/cat_snacks.jpg',
@@ -69,34 +70,25 @@ self.addEventListener('fetch', (event) => {
 
     const url = new URL(event.request.url);
 
-    // 1. Navigation requests: CACHE-FIRST for instantaneous 0ms launch, then background revalidate
+    // 1. Navigation requests: Network-First (2s timeout) with immediate cache fallback for offline
     if (event.request.mode === 'navigate' || event.request.destination === 'document') {
         event.respondWith((async () => {
-            const cached = await caches.match(BASE + 'index.html') ||
-                           await caches.match(BASE) ||
-                           await caches.match(event.request);
-
-            // Silent background revalidation when network is available
-            fetch(event.request).then(async (netResp) => {
-                if (netResp && netResp.ok) {
-                    const cache = await caches.open(STATIC_CACHE);
-                    cache.put(BASE + 'index.html', netResp.clone());
-                    cache.put(event.request, netResp);
-                }
-            }).catch(() => {});
-
-            if (cached) return cached;
-
+            const cache = await caches.open(STATIC_CACHE);
             try {
-                const netResp = await fetch(event.request);
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 2000);
+                const netResp = await fetch(event.request, { signal: controller.signal, cache: 'no-store' });
+                clearTimeout(timeoutId);
                 if (netResp && netResp.ok) {
-                    const cache = await caches.open(STATIC_CACHE);
                     cache.put(BASE + 'index.html', netResp.clone());
+                    cache.put(event.request, netResp.clone());
                     return netResp;
                 }
             } catch (e) {}
 
-            return cached;
+            return (await caches.match(BASE + 'index.html')) ||
+                   (await caches.match(BASE)) ||
+                   (await caches.match(event.request));
         })());
         return;
     }
@@ -151,28 +143,20 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // 4. Static assets (CSS, JS, Fonts)
+    // 4. Static assets (CSS, JS, Fonts): Network-First (2s timeout) with cache fallback
     event.respondWith((async () => {
-        const cached = await caches.match(event.request);
-        if (cached) {
-            fetch(event.request).then(async (netResp) => {
-                if (netResp && netResp.ok) {
-                    const cache = await caches.open(STATIC_CACHE);
-                    cache.put(event.request, netResp);
-                }
-            }).catch(() => {});
-            return cached;
-        }
-
+        const cache = await caches.open(STATIC_CACHE);
         try {
-            const netResp = await fetch(event.request);
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 2000);
+            const netResp = await fetch(event.request, { signal: controller.signal, cache: 'no-store' });
+            clearTimeout(timeoutId);
             if (netResp && netResp.ok) {
-                const cache = await caches.open(STATIC_CACHE);
                 cache.put(event.request, netResp.clone());
                 return netResp;
             }
         } catch (e) {}
 
-        return cached;
+        return await caches.match(event.request);
     })());
 });
